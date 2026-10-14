@@ -3,8 +3,8 @@
 Rust reference clients for submitting ordered bundles directly to Jito BAM by
 JSON-RPC or QUIC. Both clients accept one to five fully signed, serialized
 Solana transactions in bundle order. The included `send_transfer` examples
-build and sign a SOL transfer as a legacy, v0, or v1 (SIMD-0385) transaction,
-so each transport can be tested end to end.
+build and sign a SOL transfer as a legacy, v0, or txv1 (SIMD-0385)
+transaction, so each transport can be tested end to end.
 
 These endpoints are currently for testing. Submitting a signed transaction can
 spend real SOL through transaction fees and transfer instructions.
@@ -42,7 +42,7 @@ Both transports accept legacy, v0, and v1 transactions, and one bundle may mix
 them. BAM reads each transaction's version from its bytes and applies the
 matching size limit. There is no request option or flag for version or size.
 
-| | Legacy / v0 | v1 (SIMD-0385) |
+| | Legacy / v0 | txv1 (SIMD-0385) |
 | --- | --- | --- |
 | Max serialized size | 1,232 bytes | 4,096 bytes |
 | First wire byte | Signature count | `0x81` |
