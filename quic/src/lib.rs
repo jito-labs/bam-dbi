@@ -12,7 +12,9 @@ use tokio::{net::lookup_host, time::timeout};
 const ALPN: &[u8] = b"solana-tpu";
 const HEADER_SIZE: usize = 26;
 const MAX_TRANSACTIONS: usize = 5;
-const MAX_TRANSACTION_SIZE: usize = 4_096;
+const LEGACY_V0_MAX_TRANSACTION_SIZE: usize = 1_232;
+const V1_MAX_TRANSACTION_SIZE: usize = 4_096;
+const V1_PREFIX: u8 = 0x81;
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Submit one BAMB v0 frame containing signed wire-format transactions.
@@ -31,16 +33,29 @@ pub async fn send_bundle(
     Ok(())
 }
 
+/// Size limit for one wire-format transaction. v1 transactions (SIMD-0385)
+/// start with 0x81 and may use up to 4,096 bytes; legacy and v0 transactions
+/// are limited to 1,232 bytes and cannot start with 0x81 within that limit.
+pub fn max_transaction_size(transaction: &[u8]) -> usize {
+    if transaction.first() == Some(&V1_PREFIX) {
+        V1_MAX_TRANSACTION_SIZE
+    } else {
+        LEGACY_V0_MAX_TRANSACTION_SIZE
+    }
+}
+
 fn encode_bamb_frame(transactions: &[Vec<u8>]) -> Result<Vec<u8>> {
     ensure!(
         (1..=MAX_TRANSACTIONS).contains(&transactions.len()),
         "expected 1 to 5 transactions"
     );
     for (index, transaction) in transactions.iter().enumerate() {
+        let limit = max_transaction_size(transaction);
         ensure!(
-            (1..=MAX_TRANSACTION_SIZE).contains(&transaction.len()),
-            "transaction {} must contain 1 to 4096 bytes",
-            index + 1
+            (1..=limit).contains(&transaction.len()),
+            "transaction {} is {} bytes; limit is {limit}",
+            index + 1,
+            transaction.len()
         );
     }
 
@@ -183,7 +198,20 @@ mod tests {
         assert!(encode_bamb_frame(&[]).is_err());
         assert!(encode_bamb_frame(&vec![vec![1]; 6]).is_err());
         assert!(encode_bamb_frame(&[vec![]]).is_err());
-        assert!(encode_bamb_frame(&[vec![0; 4_097]]).is_err());
+        assert!(encode_bamb_frame(&[vec![0x81; 4_097]]).is_err());
+    }
+
+    #[test]
+    fn applies_size_limit_per_transaction_version() {
+        assert!(encode_bamb_frame(&[vec![1; 1_232]]).is_ok());
+        assert!(encode_bamb_frame(&[vec![1; 1_233]]).is_err());
+        assert!(encode_bamb_frame(&[vec![0x81; 4_096]]).is_ok());
+        assert!(encode_bamb_frame(&[vec![0x81; 4_097]]).is_err());
+
+        let transactions = transactions();
+        assert_eq!(max_transaction_size(&transactions[0]), 1_232);
+        assert_eq!(max_transaction_size(&transactions[1]), 4_096);
+        assert_eq!(max_transaction_size(&transactions[2]), 1_232);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -237,7 +265,7 @@ mod tests {
                 .to_bytes();
             let mut stream = connection.accept_uni().await.unwrap();
             let frame = stream
-                .read_to_end(HEADER_SIZE + MAX_TRANSACTIONS * MAX_TRANSACTION_SIZE)
+                .read_to_end(HEADER_SIZE + MAX_TRANSACTIONS * V1_MAX_TRANSACTION_SIZE)
                 .await
                 .unwrap();
             let _ = sender.send((pubkey, frame));

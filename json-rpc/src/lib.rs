@@ -5,7 +5,20 @@ use reqwest::redirect::Policy;
 use serde_json::{json, Value};
 
 const MAX_TRANSACTIONS: usize = 5;
-const MAX_TRANSACTION_SIZE: usize = 4_096;
+const LEGACY_V0_MAX_TRANSACTION_SIZE: usize = 1_232;
+const V1_MAX_TRANSACTION_SIZE: usize = 4_096;
+const V1_PREFIX: u8 = 0x81;
+
+/// Size limit for one wire-format transaction. v1 transactions (SIMD-0385)
+/// start with 0x81 and may use up to 4,096 bytes; legacy and v0 transactions
+/// are limited to 1,232 bytes and cannot start with 0x81 within that limit.
+pub fn max_transaction_size(transaction: &[u8]) -> usize {
+    if transaction.first() == Some(&V1_PREFIX) {
+        V1_MAX_TRANSACTION_SIZE
+    } else {
+        LEGACY_V0_MAX_TRANSACTION_SIZE
+    }
+}
 
 /// Submit one bundle of signed wire-format transactions and return its bundle ID.
 pub fn send_bundle(
@@ -43,15 +56,19 @@ pub fn bundle_id_hex(bundle_id: &str) -> Result<String, Box<dyn Error>> {
     Ok(hex_bundle_id)
 }
 
-fn send_bundle_request(transactions: &[Vec<u8>]) -> Result<Value, &'static str> {
+fn send_bundle_request(transactions: &[Vec<u8>]) -> Result<Value, String> {
     if !(1..=MAX_TRANSACTIONS).contains(&transactions.len()) {
-        return Err("expected 1 to 5 transactions");
+        return Err("expected 1 to 5 transactions".to_owned());
     }
-    if transactions
-        .iter()
-        .any(|transaction| !(1..=MAX_TRANSACTION_SIZE).contains(&transaction.len()))
-    {
-        return Err("transactions must contain 1 to 4096 bytes");
+    for (index, transaction) in transactions.iter().enumerate() {
+        let limit = max_transaction_size(transaction);
+        if !(1..=limit).contains(&transaction.len()) {
+            return Err(format!(
+                "transaction {} is {} bytes; limit is {limit}",
+                index + 1,
+                transaction.len()
+            ));
+        }
     }
 
     Ok(json!({
@@ -143,7 +160,20 @@ mod tests {
         assert!(send_bundle_request(&[]).is_err());
         assert!(send_bundle_request(&vec![vec![1]; 6]).is_err());
         assert!(send_bundle_request(&[vec![]]).is_err());
-        assert!(send_bundle_request(&[vec![0; 4_097]]).is_err());
+        assert!(send_bundle_request(&[vec![0x81; 4_097]]).is_err());
+    }
+
+    #[test]
+    fn applies_size_limit_per_transaction_version() {
+        assert!(send_bundle_request(&[vec![1; 1_232]]).is_ok());
+        assert!(send_bundle_request(&[vec![1; 1_233]]).is_err());
+        assert!(send_bundle_request(&[vec![0x81; 4_096]]).is_ok());
+        assert!(send_bundle_request(&[vec![0x81; 4_097]]).is_err());
+
+        let v0 = transaction(0);
+        let v1 = transaction(1);
+        assert_eq!(max_transaction_size(&v0), 1_232);
+        assert_eq!(max_transaction_size(&v1), 4_096);
     }
 
     #[test]
