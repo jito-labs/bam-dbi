@@ -20,6 +20,10 @@ Both transports use TLS. JSON-RPC runs over HTTPS on port 9443, so your
 `x-jito-auth` UUID is no longer sent in plaintext. QUIC on port 11228 is
 unchanged.
 
+> **Important:** anything using port `9090` for the BAM node API should use
+> `9443` instead. `9443` is the TLS version of the BAM node API, and `9090` is
+> targeted for future deprecation.
+
 ## Find a BAM node
 
 The BAM node registry publishes the list of healthy BAM nodes that are
