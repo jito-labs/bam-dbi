@@ -13,12 +13,67 @@ spend real SOL through transaction fees and transfer instructions.
 
 | Transport | Endpoint | Authentication | Successful client output |
 | --- | --- | --- | --- |
-| JSON-RPC | `http://<region>.mainnet.bam.jito.wtf:9090/api/v1/bundles` | Jito-provided UUID in `x-jito-auth` | Bundle ID in base64 and hex |
-| QUIC | `<region>.mainnet.bam.jito.wtf:11228` | Jito-allowlisted Ed25519 keypair | QUIC stream acknowledgment |
+| JSON-RPC | `https://<node-ip>:9443/api/v1/bundles` | Jito-provided UUID in `x-jito-auth` | Bundle ID in base64 and hex |
+| QUIC | `<node-ip>:11228` | Jito-allowlisted Ed25519 keypair | QUIC stream acknowledgment |
 
-Choose an active region using the
-[BAM node explorer](https://explorer.bam.dev/api/v1/validators). The included
-environment template uses New York (`ewr`) as an example.
+Both transports use TLS. JSON-RPC runs over HTTPS on port 9443, so your
+`x-jito-auth` UUID is no longer sent in plaintext. QUIC on port 11228 is
+unchanged.
+
+## Find a BAM node
+
+The BAM node registry publishes the list of healthy BAM nodes that are
+accepting traffic:
+
+| Network | Registry |
+| --- | --- |
+| Mainnet | `https://mainnet.registry.bam.jito.wtf/v1/nodes` |
+| Testnet | `https://testnet.registry.bam.jito.wtf/v1/nodes` |
+
+```bash
+curl -sS https://mainnet.registry.bam.jito.wtf/v1/nodes | jq .
+```
+
+```json
+{
+  "generated_at": "2026-12-09T18:05:30.64027Z",
+  "nodes": [
+    { "ip": "63.254.180.11", "grpc_port": 50056, "region": "sea-mainnet-bam-1-tee" },
+    { "ip": "63.254.180.13", "grpc_port": 50056, "region": "sea-mainnet-bam-2-tee" }
+  ]
+}
+```
+
+Use each node's `ip` with the ports in the table above. `grpc_port` is the
+validator port; DBI does not use it. The `region` field is the node's name, and
+the text before the first `-` is its region (`sea` is Seattle).
+
+- **Connect by IP, not by hostname.** Each node's TLS certificate names its IP
+  address. An HTTPS request to a regional DNS name fails the certificate check.
+  Use normal certificate verification; no pinning or custom CA is needed.
+- **Refresh the list every 60 seconds.** The registry is regenerated every
+  60 seconds and only lists nodes that are healthy right now.
+- **Send to the leader's node, or to every node.** To find the node the current
+  leader is connected to, look up the leader in
+  [`https://explorer.bam.dev/api/v1/validators`](https://explorer.bam.dev/api/v1/validators)
+  and match its `bam_node_connection` to a `region` in the registry. That value
+  reflects the validator's connection within about the last minute; it does not
+  predict a switch. Sending to every node in the list avoids leader tracking.
+
+The included environment template uses the Seattle node `63.254.180.11` as an
+example. Replace it with an IP from the registry.
+
+### Migrating from regional hostnames
+
+The old `http://<region>.mainnet.bam.jito.wtf:9090/api/v1/bundles` endpoints
+keep working during the migration window. After it, port 9090 and the
+`*.bam.jito.wtf` regional names are retired. Regional names also no longer cover
+every node: each one points at a single node in its region.
+
+| | Before | After |
+| --- | --- | --- |
+| JSON-RPC | `http://sea.mainnet.bam.jito.wtf:9090/api/v1/bundles` | `https://63.254.180.11:9443/api/v1/bundles` |
+| QUIC | `sea.mainnet.bam.jito.wtf:11228` | `63.254.180.11:11228` |
 
 The credentials are separate. A JSON-RPC UUID cannot authenticate a QUIC
 connection, and a QUIC keypair cannot authenticate JSON-RPC. New or changed
