@@ -22,7 +22,11 @@ unchanged.
 
 > **Important:** anything using port `9090` for the BAM node API should use
 > `9443` instead. `9443` is the TLS version of the BAM node API, and `9090` is
-> targeted for future deprecation.
+> scheduled to be removed on February 1, 2027.
+
+The credentials are separate. A JSON-RPC UUID cannot authenticate a QUIC
+connection, and a QUIC keypair cannot authenticate JSON-RPC. New or changed
+access can take up to 80 seconds to propagate to every BAM node.
 
 ## Find a BAM node
 
@@ -70,18 +74,14 @@ example. Replace it with an IP from the registry.
 ### Migrating from regional hostnames
 
 The old `http://<region>.mainnet.bam.jito.wtf:9090/api/v1/bundles` endpoints
-keep working during the migration window. After it, port 9090 and the
-`*.bam.jito.wtf` regional names are retired. Regional names also no longer cover
-every node: each one points at a single node in its region.
+keep working until **February 1, 2027**, when port 9090 and the `*.bam.jito.wtf`
+regional names are retired. Regional names also no longer cover every node:
+each one points at a single node in its region.
 
 | | Before | After |
 | --- | --- | --- |
 | JSON-RPC | `http://sea.mainnet.bam.jito.wtf:9090/api/v1/bundles` | `https://63.254.180.11:9443/api/v1/bundles` |
 | QUIC | `sea.mainnet.bam.jito.wtf:11228` | `63.254.180.11:11228` |
-
-The credentials are separate. A JSON-RPC UUID cannot authenticate a QUIC
-connection, and a QUIC keypair cannot authenticate JSON-RPC. New or changed
-access can take up to 80 seconds to propagate to every BAM node.
 
 ## Prerequisites
 
